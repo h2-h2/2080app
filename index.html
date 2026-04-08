@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <!-- 编码格式：UTF-8，支持中文 -->
+  <meta charset="utf-8" />
+  <!-- 移动端适配：宽度等于设备宽度，初始缩放1倍 -->
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <!-- 页面标题 -->
+  <title>2080 信号通</title>
+  <!-- PWA应用清单文件，用于安装到桌面 -->
+  <link rel="manifest" href="/manifest.json">
+  <!-- 引入normalize.css，统一不同浏览器的默认样式 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css"> 
+  <style>
+    /* 页面整体样式：字体、背景色、文字色、内外边距 */
+    body{font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background:#0b1220; color:#e6eef8; margin:0; padding:12px}
+     /* 卡片容器：渐变背景、圆角、内边距、阴影 */
+    .card{background:linear-gradient(180deg,#0f1724, #0b1220); border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 6px 18px rgba(2,6,23,.6)}
+    /* 一级标题样式 */
+    h1{font-size:18px;margin:0 0 8px}
+     /* 弹性布局行：左右分布、垂直居中 */
+    .row{display:flex;justify-content:space-between;align-items:center}
+    /* 灰色辅助文字 */
+    .muted{color:#9fb2cc;font-size:13px}
+    /* 数值大文字 */
+    .value{font-size:20px;font-weight:600}
+    /* 上涨趋势：绿色 */
+    .trend-up{color:#4ade80}
+    /* 下跌趋势：红色 */
+    .trend-down{color:#fb7185}
+    /* 按钮基础样式 */
+    .btn{background:#1f6feb;color:white;padding:8px 10px;border-radius:8px;border:0}
+    /* 配置区标签样式 */
+    .config label{display:block;font-size:13px;color:#9fb2cc;margin-top:8px}
+    /* 数字输入框样式 */
+    input[type=number]{width:100%;padding:8px;border-radius:8px;border:1px solid #203040;background:#071127;color:#e6eef8}
+    /* 弹性布局带间距 */
+    .flex{display:flex;gap:8px}
+    /* 信号列表：清除默认样式 */
+    ul.signals{list-style:none;padding:0;margin:8px 0 0}
+    u/* 信号列表项样式 */
+    ul.signals li{padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:8px}
+    /* 小号文字 */
+    .small{font-size:12px;color:#9fb2cc}
+    /* 响应式：屏幕≥420px时，容器居中且最大宽度420px */
+    @media (min-width:420px){.container{max-width:420px;margin:0 auto}}
+  </style>
+</head>
+<body>
+   <!-- 页面总容器 -->
+  <div class="container">
+    <!-- 顶部信息卡片 -->
+    <div class="card">
+      <h1>2080 信号通</h1>
+      <!-- 安装APP按钮，默认隐藏 -->
+      <div style="float:right"><button id="btnInstall" class="btn" style="background:#22c55e">安装App</button></div>
+      <div class="row">
+        <div>
+          <div class="muted">最新价格</div>
+          <div class="value" id="price">--</div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">最新信号</div>
+          <div id="signal_msg" class="value">--</div>
+        </div>
+      </div>
+    </div>
+    <!-- 均线&趋势卡片 -->
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="small">MA<span id="ma_short_label">20</span></div>
+          <div id="ma20" class="value">--</div>
+        </div>
+        <div>
+          <div class="small">MA<span id="ma_long_label">80</span></div>
+          <div id="ma80" class="value">--</div>
+        </div>
+        <div>
+          <div class="small">方向</div>
+          <div id="trend" class="value">--</div>
+        </div>
+      </div>
+    </div>
+    <!-- 策略参数配置卡片 -->
+    <div class="card config">
+      <div class="row"><strong>策略参数</strong>
+        <div><button id="btnRefresh" class="btn">刷新</button></div>
+      </div>
+      <label>短期均线周期（ma_short）</label>
+      <input type="number" id="ma_short" value="20" min="1">
+      <label>长期均线周期（ma_long）</label>
+      <input type="number" id="ma_long" value="80" min="1">
+      <label>斜率周期（slope_period）</label>
+      <input type="number" id="slope_period" value="5" min="1">
+      <label>斜率阈值（slope_threshold）</label>
+      <input type="number" id="slope_threshold" value="0" step="0.0001">
+      <label>加仓次数上限（add_limit）</label>
+      <input type="number" id="add_limit" value="2" min="0">
+      <div style="margin-top:10px" class="flex">
+        <button id="btnSave" class="btn">保存参数</button>
+        <button id="btnAuto" class="btn">自动刷新: 关</button>
+      </div>
+    </div>
+    <!-- 信号历史列表卡片 -->
+    <div class="card">
+      <div class="row"><strong>信号列表</strong><span class="small">（最近）</span></div>
+      <ul class="signals" id="signals"></ul>
+    </div>
+  </div>
+
+  
+  <!-- 引入axios网络请求库 -->
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <script>
+    // ==================== PWA安装功能 ====================
+    // PWA: 注册 service worker 并处理安装提示
+    // 存储安装提示事件
+    let deferredPrompt = null
+    // 获取安装按钮元素
+    const btnInstall = document.getElementById('btnInstall')
+    // 默认隐藏安装按钮
+    btnInstall.style.display = 'none'
+
+    // 注册Service Worker，实现PWA离线/安装能力
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(()=>{
+        console.log('Service worker registered')
+      })
+    }
+
+    // 浏览器触发安装提示时，显示安装按钮
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault()
+      deferredPrompt = e
+      btnInstall.style.display = 'inline-block'
+    })
+
+    // 点击安装按钮，触发PWA安装
+    btnInstall.addEventListener('click', async ()=>{
+      if (deferredPrompt) {
+        deferredPrompt.prompt()
+        const choice = await deferredPrompt.userChoice
+        deferredPrompt = null
+        btnInstall.style.display = 'none'
+      } else {
+        alert('若无提示，请使用浏览器菜单（右上角）中的「添加到主屏幕」或在支持 PWA 的浏览器中打开此页面。')
+      }
+    })
+
+    // ==================== 交易信号核心功能 ====================
+    // 后端接口地址：获取策略数据
+    const API = 'http://192.168.1.115:8000/api/strategy'
+    // 后端接口地址：保存配置参数
+    const API_CONFIG = 'http://192.168.1.115:8000/api/config'
+    // 自动刷新开关
+    let auto = false
+    // 自动刷新定时器
+    let timer = null
+
+    /**
+     * 渲染页面数据：把接口返回的价格、均线、信号展示到页面
+     * @param {Object} data - 接口返回的策略数据
+     */
+    function render(data){
+      document.getElementById('price').innerText = data.price ?? '--'
+      document.getElementById('ma20').innerText = data.ma20 ?? '--'
+      document.getElementById('ma80').innerText = data.ma80 ?? '--'
+      document.getElementById('ma_short_label').innerText = data.config.ma_short
+      document.getElementById('ma_long_label').innerText = data.config.ma_long
+      document.getElementById('signal_msg').innerText = data.signal_msg || '--'
+
+      // 趋势方向：上涨绿/下跌红/平盘灰
+      const trend = data.ma20_trend || 'flat'
+      const tnode = document.getElementById('trend')
+      tnode.innerText = trend
+      tnode.className = trend === 'up' ? 'value trend-up' : (trend === 'down' ? 'value trend-down' : 'value')
+
+      // 渲染最近10条信号历史
+      const ul = document.getElementById('signals')
+      ul.innerHTML = ''
+      (data.signals || []).slice(0,10).forEach(s=>{
+        const li = document.createElement('li')
+        li.innerHTML = `<div><strong>${s.signal_msg}</strong></div><div class="small">${s.time} · MA20:${s.ma20} MA80:${s.ma80}</div>`
+        ul.appendChild(li)
+      })
+    }
+
+    /**
+     * 从后端拉取一次最新策略数据
+     */
+    async function fetchOnce(){
+      try{
+        const r = await axios.get(API)
+        render(r.data)
+      }catch(e){
+        console.error(e)
+      }
+    }
+
+    // 点击【刷新】按钮，手动拉取一次数据
+    document.getElementById('btnRefresh').addEventListener('click', fetchOnce)
+
+    // 点击【保存参数】按钮，把配置提交到后端并刷新数据
+    document.getElementById('btnSave').addEventListener('click', async ()=>{
+      const cfg = {
+        ma_short: Number(document.getElementById('ma_short').value),
+        ma_long: Number(document.getElementById('ma_long').value),
+        slope_period: Number(document.getElementById('slope_period').value),
+        slope_threshold: Number(document.getElementById('slope_threshold').value),
+        add_limit: Number(document.getElementById('add_limit').value),
+      }
+      await axios.post(API_CONFIG, cfg)
+      // 保存后立即刷新数据
+      fetchOnce()
+    })
+
+    // 点击【自动刷新】按钮，开启/关闭3秒自动拉取数据
+    document.getElementById('btnAuto').addEventListener('click', ()=>{
+      auto = !auto
+      document.getElementById('btnAuto').innerText = '自动刷新: ' + (auto? '开':'关')
+      if(auto){ timer = setInterval(fetchOnce, 3000) } else { clearInterval(timer) }
+    })
+
+    // 页面加载完成后，自动拉取一次初始数据
+    fetchOnce()
+  </script>
+</body>
+</html>
